@@ -1,153 +1,201 @@
 // -----------------------------------------------------------------------------
-// Device registry.
+// Nikobus modules as Gladys devices.
 //
-// Add or remove device types here. Each device lives in its own file and
-// exposes the same shape:
-//   - key                        : short identifier (used in logs)
-//   - deviceExternalId(gladys)   : the device external_id (for dispatch)
-//   - buildDevice(gladys, config): the discovery payload sent to Gladys. Every
-//     feature carries `name`, `min`, `max`, `read_only` and `has_feedback`,
-//     even a text or image one (min: 0, max: 0): see switchDevice.js
-//   - onPoll(gladys, config)      (optional): periodic read, for a device
-//     published with a `poll_frequency` (see createPoller below)
-//   - onSetValue(gladys, {...})   (optional): run a user command
-//   - onGetImage(gladys, {...})   (optional): fresh camera capture, resolved
-//     as an `image/jpg;base64,...` string (cameras only)
-//   - startPush(gladys, config)   (optional): subscribe to a real-time stream
-//   - transport(gladys, config)   (optional): effective transport of the
-//     device, shown as a badge in Gladys. Either a plain string ('local' |
-//     'cloud' | 'unreachable') or an object `{ transport, degraded, message }`
-//     to also flag the "works, but not nominal" state (orange dot + tooltip)
-//   - identify(gladys, {...})     (optional): make the physical device signal
-//     itself (blink...), used by the `identify` manifest action
-//   - actions                     (optional): manifest action handlers, keyed
-//     by the action `key` declared in gladys-assistant-integration.json
-//   - sceneTriggers               (optional): keys of the manifest
-//     `scene_triggers` the device fires with `gladys.publishSceneEvent`
+// One device per module declared in the config (`modules`), one group of
+// features per output:
+//   - switch : a binary switch                      (byte 0x00 / 0xFF)
+//   - dimmer : a light, binary + brightness 0..100  (byte 0..255)
+//   - shutter: a shutter state, 1 open / 0 stop / -1 close (byte 1 / 0 / 2)
+//
+// The external id of a device is built from the module ADDRESS, never from its
+// name: renaming a module in the config must not orphan its history.
 // -----------------------------------------------------------------------------
 
-import { DEVICE_POLL_FREQUENCIES } from '@gladysassistant/integration-sdk';
-import { weatherStation } from './weatherStation.js';
-import { switchDevice } from './switchDevice.js';
-import { light } from './light.js';
-import { plug } from './plug.js';
-import { motionSensor } from './motionSensor.js';
-import { camera } from './camera.js';
+import {
+  createLogger,
+  DEVICE_FEATURE_CATEGORIES,
+  DEVICE_FEATURE_TYPES,
+  DEVICE_FEATURE_UNITS,
+  DEVICE_POLL_FREQUENCIES,
+} from '@gladysassistant/integration-sdk';
+import { parseModules } from '../config.js';
 
-export const DEVICE_BLUEPRINTS = [weatherStation, switchDevice, light, plug, motionSensor, camera];
+const logger = createLogger({ name: 'devices' });
 
-// Every scene trigger key the devices fire: each one must be declared in the
-// manifest `scene_triggers` field, or the core answers 404 (see the tests).
-export const SCENE_TRIGGER_KEYS = DEVICE_BLUEPRINTS.flatMap((bp) => bp.sceneTriggers ?? []);
+const DEVICE_TYPE = 'module';
 
-/**
- * Build the discovery payload for Gladys (all devices).
- */
-export function buildDiscoveredDevices(gladys, config) {
-  return DEVICE_BLUEPRINTS.map((bp) => bp.buildDevice(gladys, config));
-}
+// Byte <-> Gladys value of a shutter output.
+const SHUTTER_BYTE = { STOP: 0, OPEN: 1, CLOSE: 2 };
+const SHUTTER_VALUE = { OPEN: 1, STOP: 0, CLOSE: -1 };
 
-/**
- * Find the blueprint that owns a given device, from its external_id
- * (used to route onPoll / onSetValue / onGetImage to the right device).
- */
-export function findBlueprintByDevice(gladys, device) {
-  return DEVICE_BLUEPRINTS.find((bp) => bp.deviceExternalId(gladys) === device.external_id);
-}
+const base = { read_only: false, has_feedback: true, keep_history: true };
 
-// Gladys' poll ticks drift by a few milliseconds: a read due within the next
-// half-minute runs now, so a 300 s interval does not slip to 360 s.
-const POLL_TOLERANCE_MS = DEVICE_POLL_FREQUENCIES.EVERY_MINUTES / 2;
-
-/**
- * Create the `onPoll` dispatcher: route the poll to the owner blueprint, at
- * the refresh interval the user chose (`poll_frequency` config, in seconds).
- *
- * Gladys polls a device at a fixed pace, read once when the device is
- * created and at most once a minute (DEVICE_POLL_FREQUENCIES). The polled
- * devices declare that minute, and the slower interval of the config is
- * applied here by skipping the polls in between: the user can change it at
- * any time, without re-creating the devices.
- *
- * Resolves `true` when the device was read, `false` when the poll was
- * skipped. A read that throws is retried at the next poll.
- */
-export function createPoller() {
-  const lastReads = new Map();
-  return async function pollDevice(gladys, device, config) {
-    const blueprint = findBlueprintByDevice(gladys, device);
-    if (!blueprint || typeof blueprint.onPoll !== 'function') {
-      return false;
+/** The external ids of a module: `{ device, features: [{ channel, kind, id }] }`. */
+function describeModule(gladys, module) {
+  const ids = gladys.externalIds(DEVICE_TYPE, module.address);
+  const features = [];
+  for (let channel = 1; channel <= module.channels; channel += 1) {
+    const kinds = { switch: ['on-off'], dimmer: ['on-off', 'brightness'], shutter: ['state'] };
+    for (const kind of kinds[module.kind]) {
+      features.push({ channel, kind, id: ids.feature(`ch${channel}-${kind}`) });
     }
-    const now = Date.now();
-    const lastRead = lastReads.get(device.external_id);
-    if (
-      lastRead !== undefined &&
-      now - lastRead < config.poll_frequency * 1000 - POLL_TOLERANCE_MS
-    ) {
-      return false;
-    }
-    await blueprint.onPoll(gladys, config);
-    lastReads.set(device.external_id, now);
-    return true;
-  };
-}
-
-/**
- * Build the `publishTransports` payload: one entry per blueprint that reports
- * its effective transport (dual-channel devices). Devices with a single,
- * obvious channel simply do not implement `transport()`.
- *
- * A blueprint returns either a plain transport string, or an object
- * `{ transport, degraded, message }` when it needs to flag a degraded state
- * (SDK v0.7+): "it works, but not in the nominal mode" — e.g. local preferred
- * but refused, falling back to cloud. Entries WITHOUT `degraded` clear a
- * previously published degraded state, so nominal blueprints have nothing
- * special to do.
- */
-export function buildTransportEntries(gladys, config) {
-  return DEVICE_BLUEPRINTS.filter((bp) => typeof bp.transport === 'function').map((bp) => {
-    const reported = bp.transport(gladys, config);
-    const entry = typeof reported === 'string' ? { transport: reported } : reported;
-    return { external_id: bp.deviceExternalId(gladys), ...entry };
-  });
-}
-
-/**
- * Make a device signal itself (blink...) so the user can spot it among
- * identical hardware. Resolves `false` when the device has no way to.
- *
- * Written once, reached from three surfaces: the `identify` manifest action
- * (Configuration screen), the `identify_device` scene action (src/scenes.js)
- * and the button of the `demo_status` dashboard widget (src/widgets.js).
- */
-export async function signalDevice(gladys, externalId, config) {
-  const blueprint = findBlueprintByDevice(gladys, { external_id: externalId });
-  if (!blueprint || typeof blueprint.identify !== 'function') {
-    return false;
   }
-  await blueprint.identify(gladys, { config });
-  return true;
+  return { device: ids.device, features };
 }
 
-/**
- * Handler of the `identify` manifest action: make the chosen device signal
- * itself, and say so under the button.
- *
- * `externalId` comes from the action's dynamic select (`"source": "devices"`
- * in the manifest): the Configuration screen populates the options with the
- * integration's OWN created devices (label = device name, value =
- * external_id), so the user never copies an identifier by hand.
- */
-export async function identifyDevice(gladys, externalId, config) {
-  if (!(await signalDevice(gladys, externalId, config))) {
+function buildFeature(module, { channel, kind, id }) {
+  const name = `${module.name} ${channel}`;
+  if (module.kind === 'switch') {
     return {
-      en: 'This device has no way to signal itself.',
-      fr: 'Cet appareil ne peut pas se signaler.',
+      ...base,
+      name,
+      external_id: id,
+      category: DEVICE_FEATURE_CATEGORIES.SWITCH,
+      type: DEVICE_FEATURE_TYPES.SWITCH.BINARY,
+      min: 0,
+      max: 1,
+    };
+  }
+  if (module.kind === 'dimmer') {
+    const binary = kind === 'on-off';
+    return {
+      ...base,
+      name: binary ? name : `${name} brightness`,
+      external_id: id,
+      category: DEVICE_FEATURE_CATEGORIES.LIGHT,
+      type: binary ? DEVICE_FEATURE_TYPES.LIGHT.BINARY : DEVICE_FEATURE_TYPES.LIGHT.BRIGHTNESS,
+      min: 0,
+      max: binary ? 1 : 100,
+      ...(binary ? {} : { unit: DEVICE_FEATURE_UNITS.PERCENT }),
     };
   }
   return {
-    en: 'Look around: the device is signalling itself.',
-    fr: "Regardez autour de vous : l'appareil se signale.",
+    ...base,
+    name,
+    external_id: id,
+    category: DEVICE_FEATURE_CATEGORIES.SHUTTER,
+    type: DEVICE_FEATURE_TYPES.SHUTTER.STATE,
+    min: -1,
+    max: 1,
   };
+}
+
+/** The discovery payload of one module. */
+export function buildDevice(gladys, module) {
+  const { device, features } = describeModule(gladys, module);
+  return {
+    name: module.name,
+    external_id: device,
+    // The bus only pushes button presses: a read once a minute catches the
+    // changes made by hand on the module itself.
+    poll_frequency: DEVICE_POLL_FREQUENCIES.EVERY_MINUTES,
+    features: features.map((feature) => buildFeature(module, feature)),
+  };
+}
+
+/** The discovery payload of every configured module. */
+export function buildDiscoveredDevices(gladys, config) {
+  const { modules, errors } = parseModules(config.modules);
+  for (const error of errors) logger.warn(`Ignored module entry: ${error}`);
+  return modules.map((module) => buildDevice(gladys, module));
+}
+
+/** The configured module behind a Gladys device, or undefined. */
+export function findModule(gladys, config, device) {
+  return parseModules(config.modules).modules.find(
+    (module) => describeModule(gladys, module).device === device.external_id,
+  );
+}
+
+// ---- byte <-> value ---------------------------------------------------------
+
+const toPercent = (byte) => Math.round((byte * 100) / 255);
+const toByte = (percent) => Math.round((Math.min(100, Math.max(0, percent)) * 255) / 100);
+
+function shutterValue(byte) {
+  if (byte === SHUTTER_BYTE.OPEN) return SHUTTER_VALUE.OPEN;
+  if (byte === SHUTTER_BYTE.CLOSE) return SHUTTER_VALUE.CLOSE;
+  return SHUTTER_VALUE.STOP;
+}
+
+/** Publish the states of a module from its six output bytes. */
+export async function publishModuleState(gladys, module, bytes) {
+  const { features } = describeModule(gladys, module);
+  for (const { channel, kind, id } of features) {
+    const byte = bytes[channel - 1];
+    let state;
+    if (module.kind === 'shutter') state = shutterValue(byte);
+    else if (kind === 'brightness') state = toPercent(byte);
+    else state = byte > 0 ? 1 : 0;
+    await gladys.publishState(id, state);
+  }
+}
+
+/** Read one module and publish its states. */
+export async function refreshModule(gladys, nikobus, module) {
+  await publishModuleState(gladys, module, await nikobus.refresh(module.address));
+}
+
+/** Read every configured module and publish its states. Resolves the count read. */
+export async function refreshAll(gladys, nikobus, config) {
+  const { modules } = parseModules(config.modules);
+  let read = 0;
+  for (const module of modules) {
+    try {
+      await refreshModule(gladys, nikobus, module);
+      read += 1;
+    } catch (err) {
+      // One silent module must not hide the others.
+      logger.warn(`Cannot read module ${module.address}: ${err.message}`);
+    }
+  }
+  return read;
+}
+
+/**
+ * Apply a Gladys command (onSetValue) to the bus, then publish the state the
+ * module confirms (has_feedback).
+ */
+export async function setValue(gladys, nikobus, config, device, feature, value) {
+  const module = findModule(gladys, config, device);
+  if (!module) throw new Error(`Unknown module ${device.external_id}`);
+  const target = describeModule(gladys, module).features.find(
+    (entry) => entry.id === feature.external_id,
+  );
+  if (!target) throw new Error(`Unknown feature ${feature.external_id}`);
+
+  let byte;
+  if (module.kind === 'shutter') {
+    byte = value > 0 ? SHUTTER_BYTE.OPEN : value < 0 ? SHUTTER_BYTE.CLOSE : SHUTTER_BYTE.STOP;
+  } else if (target.kind === 'brightness') {
+    byte = toByte(Number(value));
+  } else {
+    byte = value ? 0xff : 0;
+  }
+  logger.info(`Module ${module.address} output ${target.channel} <- ${byte}`);
+  await publishModuleState(
+    gladys,
+    module,
+    await nikobus.setChannel(module.address, target.channel, byte),
+  );
+}
+
+/**
+ * Drive an output from a scene command: on / off for a switch or a dimmer,
+ * open / close / stop for a shutter. Resolves false when the command does not
+ * fit the module kind.
+ */
+export async function runCommand(gladys, nikobus, config, { device, channel, command }) {
+  const module = findModule(gladys, config, { external_id: device });
+  if (!module || !(channel >= 1 && channel <= module.channels)) return false;
+  const { address } = module;
+  const byBytes = {
+    switch: { on: 0xff, off: 0 },
+    dimmer: { on: 0xff, off: 0 },
+    shutter: { open: SHUTTER_BYTE.OPEN, close: SHUTTER_BYTE.CLOSE, stop: SHUTTER_BYTE.STOP },
+  };
+  const byte = byBytes[module.kind][command];
+  if (byte === undefined) return false;
+  await publishModuleState(gladys, module, await nikobus.setChannel(address, channel, byte));
+  return true;
 }

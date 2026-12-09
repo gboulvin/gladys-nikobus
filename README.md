@@ -1,8 +1,6 @@
 # Nikobus
 
-Bus Niko historique
-
-_Intégration Nikobus pour Gladys Assistant._
+Control the lights, dimmers and shutters of a Niko **Nikobus** installation, locally, through a PC-Link serial-to-TCP gateway.
 
 An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js) (`^0.16.1`), from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
 
