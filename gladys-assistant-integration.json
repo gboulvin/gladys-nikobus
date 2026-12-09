@@ -3,147 +3,244 @@
   "type": "device",
   "name": "Nikobus",
   "description": {
-    "en": "Bus Niko historique",
-    "fr": "Intégration Nikobus pour Gladys Assistant.",
-    "de": "Nikobus-Integration für Gladys Assistant.",
-    "es": "Integración de Nikobus para Gladys Assistant."
+    "en": "Control Niko Nikobus lights, dimmers and shutters locally",
+    "fr": "Pilotez en local lumières, variateurs et volets Niko Nikobus",
+    "de": "Niko-Nikobus-Licht, Dimmer und Rollläden lokal steuern",
+    "es": "Controla en local luces, reguladores y persianas Niko Nikobus"
   },
   "version": "1.1.0",
   "docker_image": "ghcr.io/gboulvin/gladys-nikobus:1.1.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-nikobus/main/cover.png",
   "categories": ["protocols", "lighting"],
-  "transports": ["local", "cloud"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
-      "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+      "label": {
+        "en": "Getting started",
+        "fr": "Pour commencer",
+        "de": "Erste Schritte",
+        "es": "Primeros pasos"
       },
-      "links": [
-        {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
-        }
-      ]
+      "description": {
+        "en": "Nikobus is reached through its PC-Link interface, exposed on your network by a serial-to-TCP gateway. Enter the gateway address, then list your modules.",
+        "fr": "Nikobus est joint par son interface PC-Link, exposée sur votre réseau par une passerelle série vers TCP. Saisissez l'adresse de la passerelle, puis listez vos modules.",
+        "de": "Nikobus wird über sein PC-Link-Interface erreicht, das ein Seriell-zu-TCP-Gateway im Netzwerk bereitstellt. Geben Sie die Gateway-Adresse ein und listen Sie Ihre Module auf.",
+        "es": "Nikobus se alcanza mediante su interfaz PC-Link, expuesta en su red por una pasarela serie a TCP. Indique la dirección de la pasarela y liste sus módulos."
+      }
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "host",
+      "type": "string",
+      "label": {
+        "en": "Gateway address",
+        "fr": "Adresse de la passerelle",
+        "de": "Gateway-Adresse",
+        "es": "Dirección de la pasarela"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
       "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+        "en": "IP address or host name of the serial-to-TCP gateway connected to the PC-Link.",
+        "fr": "Adresse IP ou nom d'hôte de la passerelle série vers TCP reliée au PC-Link.",
+        "de": "IP-Adresse oder Hostname des Seriell-zu-TCP-Gateways am PC-Link.",
+        "es": "Dirección IP o nombre de host de la pasarela serie a TCP conectada al PC-Link."
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "placeholder": {
+        "en": "e.g. 192.168.1.50",
+        "fr": "ex. 192.168.1.50",
+        "de": "z. B. 192.168.1.50",
+        "es": "p. ej. 192.168.1.50"
+      },
+      "required": true
     },
     {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
+      "key": "port",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+      "label": {
+        "en": "Gateway port",
+        "fr": "Port de la passerelle",
+        "de": "Gateway-Port",
+        "es": "Puerto de la pasarela"
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": 9999,
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "key": "modules",
+      "type": "string",
+      "label": { "en": "Modules", "fr": "Modules", "de": "Module", "es": "Módulos" },
+      "description": {
+        "en": "One module per line or separated by ';': ADDRESS:kind:Name[:outputs]. Kind is switch, dimmer or shutter; the address has 4 hex digits.",
+        "fr": "Un module par ligne ou séparés par « ; » : ADRESSE:type:Nom[:sorties]. Le type est switch, dimmer ou shutter ; l'adresse a 4 chiffres hexadécimaux.",
+        "de": "Ein Modul pro Zeile oder getrennt durch „;“: ADRESSE:Typ:Name[:Ausgänge]. Typ ist switch, dimmer oder shutter; die Adresse hat 4 Hex-Ziffern.",
+        "es": "Un módulo por línea o separados por «;»: DIRECCIÓN:tipo:Nombre[:salidas]. El tipo es switch, dimmer o shutter; la dirección tiene 4 dígitos hexadecimales."
+      },
+      "placeholder": {
+        "en": "e.g. A1B2:switch:Living room:4;C3D4:shutter:Shutters",
+        "fr": "ex. A1B2:switch:Salon:4;C3D4:shutter:Volets",
+        "de": "z. B. A1B2:switch:Wohnzimmer:4;C3D4:shutter:Rollläden",
+        "es": "p. ej. A1B2:switch:Salón:4;C3D4:shutter:Persianas"
+      },
+      "required": false
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
       "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "button_pressed",
+      "label": {
+        "en": "Nikobus button pressed",
+        "fr": "Bouton Nikobus appuyé",
+        "de": "Nikobus-Taste gedrückt",
+        "es": "Botón Nikobus pulsado"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A wall button of the Nikobus bus was pressed.",
+        "fr": "Un bouton mural du bus Nikobus a été appuyé.",
+        "de": "Eine Wandtaste des Nikobus wurde gedrückt.",
+        "es": "Se pulsó un botón de pared del bus Nikobus."
       },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
+          "key": "address",
+          "type": "string",
+          "label": {
+            "en": "Button address (6 hex digits, empty = any)",
+            "fr": "Adresse du bouton (6 chiffres hexa, vide = tous)",
+            "de": "Tastenadresse (6 Hex-Ziffern, leer = alle)",
+            "es": "Dirección del botón (6 dígitos hex, vacío = todos)"
+          }
+        }
+      ],
+      "variables": [
         {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "key": "address",
+          "type": "string",
+          "label": {
+            "en": "Button address",
+            "fr": "Adresse du bouton",
+            "de": "Tastenadresse",
+            "es": "Dirección del botón"
+          }
+        }
+      ]
+    },
+    {
+      "key": "connection_changed",
+      "label": {
+        "en": "Nikobus gateway connection changed",
+        "fr": "Connexion à la passerelle Nikobus modifiée",
+        "de": "Verbindung zum Nikobus-Gateway geändert",
+        "es": "Conexión con la pasarela Nikobus modificada"
+      },
+      "description": {
+        "en": "The connection to the gateway came up or went down.",
+        "fr": "La connexion à la passerelle est établie ou perdue.",
+        "de": "Die Verbindung zum Gateway wurde aufgebaut oder getrennt.",
+        "es": "La conexión con la pasarela se estableció o se perdió."
+      },
+      "fields": [
+        {
+          "key": "state",
+          "type": "select",
+          "label": {
+            "en": "New state",
+            "fr": "Nouvel état",
+            "de": "Neuer Zustand",
+            "es": "Nuevo estado"
+          },
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "connected",
+              "label": {
+                "en": "Connected",
+                "fr": "Connectée",
+                "de": "Verbunden",
+                "es": "Conectada"
+              }
+            },
+            {
+              "value": "disconnected",
+              "label": {
+                "en": "Disconnected",
+                "fr": "Déconnectée",
+                "de": "Getrennt",
+                "es": "Desconectada"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "state",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "New state",
+            "fr": "Nouvel état",
+            "de": "Neuer Zustand",
+            "es": "Nuevo estado"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "key": "refresh_states",
+      "label": {
+        "en": "Refresh Nikobus states",
+        "fr": "Rafraîchir les états Nikobus",
+        "de": "Nikobus-Zustände aktualisieren",
+        "es": "Actualizar estados Nikobus"
+      },
       "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+        "en": "Read every configured module again and update its states.",
+        "fr": "Relit chaque module configuré et met à jour ses états.",
+        "de": "Liest jedes konfigurierte Modul erneut und aktualisiert die Zustände.",
+        "es": "Vuelve a leer cada módulo configurado y actualiza sus estados."
+      },
+      "timeout_seconds": 60,
+      "outputs": [
+        {
+          "key": "modules",
+          "type": "number",
+          "label": {
+            "en": "Modules read",
+            "fr": "Modules lus",
+            "de": "Gelesene Module",
+            "es": "Módulos leídos"
+          }
+        }
+      ]
+    },
+    {
+      "key": "set_output",
+      "label": {
+        "en": "Drive a Nikobus output",
+        "fr": "Piloter une sortie Nikobus",
+        "de": "Nikobus-Ausgang steuern",
+        "es": "Controlar una salida Nikobus"
+      },
+      "description": {
+        "en": "Turn an output on or off, or open, close or stop a shutter.",
+        "fr": "Allume ou éteint une sortie, ou ouvre, ferme ou arrête un volet.",
+        "de": "Schaltet einen Ausgang ein oder aus oder fährt einen Rollladen.",
+        "es": "Enciende o apaga una salida, o abre, cierra o detiene una persiana."
       },
       "timeout_seconds": 15,
       "fields": [
@@ -151,29 +248,84 @@
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": { "en": "Module", "fr": "Module", "de": "Modul", "es": "Módulo" },
           "required": true
+        },
+        {
+          "key": "channel",
+          "type": "number",
+          "label": {
+            "en": "Output (1 to 6)",
+            "fr": "Sortie (1 à 6)",
+            "de": "Ausgang (1 bis 6)",
+            "es": "Salida (1 a 6)"
+          },
+          "required": true,
+          "default": 1,
+          "min": 1,
+          "max": 6
+        },
+        {
+          "key": "command",
+          "type": "select",
+          "label": { "en": "Command", "fr": "Commande", "de": "Befehl", "es": "Comando" },
+          "required": true,
+          "default": "on",
+          "options": [
+            {
+              "value": "on",
+              "label": { "en": "On", "fr": "Allumer", "de": "Ein", "es": "Encender" }
+            },
+            {
+              "value": "off",
+              "label": { "en": "Off", "fr": "Éteindre", "de": "Aus", "es": "Apagar" }
+            },
+            {
+              "value": "open",
+              "label": { "en": "Open", "fr": "Ouvrir", "de": "Öffnen", "es": "Abrir" }
+            },
+            {
+              "value": "close",
+              "label": { "en": "Close", "fr": "Fermer", "de": "Schließen", "es": "Cerrar" }
+            },
+            {
+              "value": "stop",
+              "label": { "en": "Stop", "fr": "Arrêter", "de": "Stopp", "es": "Detener" }
+            }
+          ]
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "done",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Command applied",
+            "fr": "Commande appliquée",
+            "de": "Befehl ausgeführt",
+            "es": "Comando aplicado"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
+      "key": "nikobus_status",
+      "label": {
+        "en": "Nikobus status",
+        "fr": "État Nikobus",
+        "de": "Nikobus-Status",
+        "es": "Estado Nikobus"
+      },
       "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+        "en": "Gateway connection, module count and last button pressed.",
+        "fr": "Connexion à la passerelle, nombre de modules et dernier bouton appuyé.",
+        "de": "Gateway-Verbindung, Modulanzahl und zuletzt gedrückte Taste.",
+        "es": "Conexión con la pasarela, número de módulos y último botón pulsado."
       },
       "icon": "activity",
-      "action_timeout_seconds": 15
+      "action_timeout_seconds": 30
     }
   ]
 }

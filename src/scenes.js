@@ -1,41 +1,53 @@
 // -----------------------------------------------------------------------------
-// Scene actions (SDK v0.14+, Gladys 5.1+).
+// Scene triggers (something HAPPENED on the bus) and scene actions (a scene
+// asks the integration to DO something), declared in the manifest
+// `scene_triggers` / `scene_actions`.
 //
-// A scene action is an OPERATION a scene author places in a scene, with
-// parameters and a result: "identify this device", "take a snapshot", "clean
-// these rooms". Each one is declared in the manifest `scene_actions` field
-// (key, label, `fields` in the config_schema grammar, scalar `outputs`) and
-// handled here, keyed by that same `key`; index.js registers every entry with
-// `gladys.onSceneAction(key, ...)`.
-//
-// Scene TRIGGERS are the other direction ("this happened"): they are fired by
-// the device that observes the event, see src/devices/motionSensor.js.
-//
-// The rules that matter:
-//   - `fields` arrive RESOLVED: scene variables substituted, defaults applied,
-//     validated by the core; a `"source": "devices"` field is the chosen
-//     device external_id;
-//   - resolve an object of the declared `outputs` (scalars only), readable by
-//     the following actions of the scene, or `undefined` for none. Keys not
-//     declared in the manifest are dropped by the core;
-//   - throwing fails THIS action only: the scene logs it and continues. A
-//     scene action is never a condition: return an output and let the scene
-//     author gate on it;
-//   - never fire a scene event as a consequence of a received action: a scene
-//     bound to that event would loop through the integration.
+// Rules that matter:
+//   - trigger `data` only carries keys declared in the trigger `fields` or
+//     `variables`: the core silently drops any other;
+//   - an action resolves an object of its declared `outputs` (scalars only);
+//   - a scene action never fires a scene event: a scene bound to that event
+//     would loop through the integration.
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { signalDevice } from './devices/index.js';
+import { refreshAll, runCommand } from './devices/index.js';
 
 const logger = createLogger({ name: 'scenes' });
 
+export const BUTTON_PRESSED_TRIGGER = 'button_pressed';
+export const CONNECTION_CHANGED_TRIGGER = 'connection_changed';
+export const SCENE_TRIGGER_KEYS = [BUTTON_PRESSED_TRIGGER, CONNECTION_CHANGED_TRIGGER];
+
+/** A wall button was pressed: `address` is the 6-digit address of the button. */
+export function fireButtonPressed(gladys, address) {
+  return gladys.publishSceneEvent(BUTTON_PRESSED_TRIGGER, { address });
+}
+
+/** The gateway connection came up or went down: `state` is the new state. */
+export function fireConnectionChanged(gladys, connected) {
+  return gladys.publishSceneEvent(CONNECTION_CHANGED_TRIGGER, {
+    state: connected ? 'connected' : 'disconnected',
+  });
+}
+
 export const SCENE_ACTIONS = {
-  // The ack is awaited under the action's `timeout_seconds` (15 s in the
-  // manifest), counted from the moment the scene reaches the action.
-  async identify_device(gladys, { fields, config }) {
-    logger.info(`Scene action identify_device <- ${fields.device}`);
-    const signalled = await signalDevice(gladys, fields.device, config);
-    return { signalled };
+  // Read every module again and publish the states.
+  async refresh_states(gladys, { nikobus, config }) {
+    logger.info('Scene action refresh_states');
+    return { modules: await refreshAll(gladys, nikobus, config) };
+  },
+
+  // Drive one output of a module. Not a failure when the command does not fit
+  // the module: the scene author gates on the `done` output.
+  async set_output(gladys, { fields, nikobus, config }) {
+    logger.info(`Scene action set_output <- ${fields.device} #${fields.channel} ${fields.command}`);
+    const done = await runCommand(gladys, nikobus, config, {
+      device: fields.device,
+      channel: Number(fields.channel),
+      command: fields.command,
+    });
+    return { done };
   },
 };
