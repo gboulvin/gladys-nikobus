@@ -10,8 +10,11 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 
 - First version of the Nikobus integration, created from the Gladys JavaScript template.
 
-[Unreleased]: https://github.com/gboulvin/gladys-nikobus/commits/main
+[Unreleased]: https://github.com/gboulvin/gladys-nikobus/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/gboulvin/gladys-nikobus/releases/tag/v1.1.0
